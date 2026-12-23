@@ -3,7 +3,9 @@ from time import perf_counter
 import cv2
 
 from app.services.detector_service import ObjectDetector
-from app.utils.image_utils import draw_detections
+from app.services.performance_monitor import PerformanceMonitor
+from app.services.tracker_service import ObjectTracker
+from app.utils.image_utils import draw_detections, draw_tracking
 
 
 def discover_cameras(max_index: int = 5) -> list[int]:
@@ -31,6 +33,7 @@ def run_webcam(
     detector: ObjectDetector,
     camera_index: int = 0,
     window_name: str = "Trainlyze AI Vision | Live Detection",
+    tracker: ObjectTracker | None = None,
 ) -> None:
     if camera_index < 0:
         raise ValueError("Camera index cannot be negative.")
@@ -56,8 +59,9 @@ def run_webcam(
                 "to provide a frame."
             )
 
-        previous_frame_time = perf_counter()
         fps = 0.0
+        previous_frame_time = perf_counter()
+        monitor = PerformanceMonitor(window_size=100)
 
         while True:
             success, frame = camera.read()
@@ -69,8 +73,20 @@ def run_webcam(
                 )
                 break
 
-            result = detector.detect(frame)
-            annotated_frame = draw_detections(frame, result)
+            if tracker is not None:
+                result = tracker.track(frame)
+                annotated_frame = draw_tracking(frame, result)
+
+                detection_count = result.detection_count
+                active_tracks = result.active_track_count
+                inference_latency_ms = result.inference_latency_ms
+            else:
+                result = detector.detect(frame)
+                annotated_frame = draw_detections(frame, result)
+
+                detection_count = result.detection_count
+                active_tracks = 0
+                inference_latency_ms = result.inference_latency_ms
 
             current_time = perf_counter()
             frame_duration = current_time - previous_frame_time
@@ -84,10 +100,15 @@ def run_webcam(
                 else:
                     fps = 0.85 * fps + 0.15 * instantaneous_fps
 
+            snapshot = monitor.update(
+                inference_latency_ms=inference_latency_ms,
+                active_tracks=active_tracks,
+            )
+
             height, width = annotated_frame.shape[:2]
 
-            panel_width = min(width - 10, 420)
-            panel_height = min(height - 10, 105)
+            panel_width = min(width - 10, 470)
+            panel_height = min(height - 10, 165)
 
             cv2.rectangle(
                 annotated_frame,
@@ -97,35 +118,24 @@ def run_webcam(
                 -1,
             )
 
-            cv2.putText(
-                annotated_frame,
-                f"FPS: {fps:.1f}",
-                (20, 35),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.65,
-                (0, 255, 255),
-                2,
-            )
+            lines = [
+                f"FPS: {fps:.1f} | Average: {snapshot.average_fps:.1f}",
+                f"Inference: {inference_latency_ms:.1f} ms",
+                f"Average latency: {snapshot.average_inference_latency_ms:.1f} ms",
+                f"P95 latency: {snapshot.p95_inference_latency_ms:.1f} ms",
+                f"Objects: {detection_count} | Active tracks: {active_tracks}",
+            ]
 
-            cv2.putText(
-                annotated_frame,
-                f"Inference: {result.inference_latency_ms:.1f} ms",
-                (20, 60),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.55,
-                (255, 255, 255),
-                2,
-            )
-
-            cv2.putText(
-                annotated_frame,
-                f"Objects: {result.detection_count}",
-                (20, 85),
-                cv2.FONT_HERSHEY_SIMPLEX,
-                0.55,
-                (0, 255, 0),
-                2,
-            )
+            for index, line in enumerate(lines):
+                cv2.putText(
+                    annotated_frame,
+                    line,
+                    (20, 35 + index * 27),
+                    cv2.FONT_HERSHEY_SIMPLEX,
+                    0.52,
+                    (0, 255, 255) if index == 0 else (255, 255, 255),
+                    2,
+                )
 
             cv2.imshow(window_name, annotated_frame)
 

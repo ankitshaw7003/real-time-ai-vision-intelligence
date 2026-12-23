@@ -5,6 +5,7 @@ import cv2
 
 from app.core.config import DetectionConfig
 from app.services.detector_service import ObjectDetector
+from app.services.tracker_service import ObjectTracker
 from app.services.webcam_service import discover_cameras, run_webcam
 from app.utils.image_utils import draw_detections
 
@@ -25,6 +26,12 @@ def build_parser() -> argparse.ArgumentParser:
         "--webcam",
         action="store_true",
         help="Start real-time webcam object detection.",
+    )
+
+    parser.add_argument(
+        "--tracking",
+        action="store_true",
+        help="Enable persistent ByteTrack object tracking.",
     )
 
     parser.add_argument(
@@ -84,6 +91,9 @@ def main() -> None:
     if args.webcam and args.image is not None:
         parser.error("--webcam and --image cannot be used together.")
 
+    if args.tracking and not args.webcam:
+        parser.error("--tracking requires --webcam.")
+
     if args.camera_index < 0:
         parser.error("--camera-index cannot be negative.")
 
@@ -103,12 +113,21 @@ def main() -> None:
     print(f"Confidence threshold: {config.confidence_threshold}")
 
     if args.webcam:
+        tracker = ObjectTracker(detector) if args.tracking else None
+
         print(f"Camera index: {args.camera_index}")
-        print("Starting live detection. Press Q or Esc to exit.")
+
+        if tracker is not None:
+            print("ByteTrack persistent tracking enabled.")
+        else:
+            print("Standard detection mode enabled.")
+
+        print("Starting live feed. Press Q or Esc to exit.")
 
         run_webcam(
             detector=detector,
             camera_index=args.camera_index,
+            tracker=tracker,
         )
         return
 
@@ -116,6 +135,7 @@ def main() -> None:
         print("Model initialization verified.")
         print("Use --image PATH for image detection.")
         print("Use --webcam for live webcam detection.")
+        print("Use --webcam --tracking for persistent object tracking.")
         print("Use --list-cameras to discover camera indexes.")
         return
 
