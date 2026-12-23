@@ -1,8 +1,10 @@
+
 from time import perf_counter
 
 import cv2
 
 from app.services.detector_service import ObjectDetector
+from app.services.event_store import DetectionEventStore
 from app.services.performance_monitor import PerformanceMonitor
 from app.services.tracker_service import ObjectTracker
 from app.utils.image_utils import draw_detections, draw_tracking
@@ -34,9 +36,14 @@ def run_webcam(
     camera_index: int = 0,
     window_name: str = "Trainlyze AI Vision | Live Detection",
     tracker: ObjectTracker | None = None,
+    event_store: DetectionEventStore | None = None,
+    event_interval_seconds: float = 1.0,
 ) -> None:
     if camera_index < 0:
         raise ValueError("Camera index cannot be negative.")
+
+    if event_interval_seconds <= 0:
+        raise ValueError("Event interval must be positive.")
 
     camera = cv2.VideoCapture(
         camera_index,
@@ -61,6 +68,8 @@ def run_webcam(
 
         fps = 0.0
         previous_frame_time = perf_counter()
+        previous_event_time = previous_frame_time
+
         monitor = PerformanceMonitor(window_size=100)
 
         while True:
@@ -76,14 +85,12 @@ def run_webcam(
             if tracker is not None:
                 result = tracker.track(frame)
                 annotated_frame = draw_tracking(frame, result)
-
                 detection_count = result.detection_count
                 active_tracks = result.active_track_count
                 inference_latency_ms = result.inference_latency_ms
             else:
                 result = detector.detect(frame)
                 annotated_frame = draw_detections(frame, result)
-
                 detection_count = result.detection_count
                 active_tracks = 0
                 inference_latency_ms = result.inference_latency_ms
@@ -105,8 +112,19 @@ def run_webcam(
                 active_tracks=active_tracks,
             )
 
-            height, width = annotated_frame.shape[:2]
+            if (
+                event_store is not None
+                and current_time - previous_event_time
+                >= event_interval_seconds
+            ):
+                event_store.record_result(
+                    result=result,
+                    fps=fps,
+                    tracking_enabled=tracker is not None,
+                )
+                previous_event_time = current_time
 
+            height, width = annotated_frame.shape[:2]
             panel_width = min(width - 10, 470)
             panel_height = min(height - 10, 165)
 
@@ -147,3 +165,4 @@ def run_webcam(
     finally:
         camera.release()
         cv2.destroyAllWindows()
+
