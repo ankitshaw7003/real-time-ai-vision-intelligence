@@ -5,10 +5,11 @@ import cv2
 
 from app.core.config import DetectionConfig
 from app.services.detector_service import ObjectDetector
+from app.services.webcam_service import discover_cameras, run_webcam
 from app.utils.image_utils import draw_detections
 
 
-def main() -> None:
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         description="YOLOv8 Real-Time AI Vision Intelligence System"
     )
@@ -18,6 +19,25 @@ def main() -> None:
         type=str,
         default=None,
         help="Path to an image for object detection.",
+    )
+
+    parser.add_argument(
+        "--webcam",
+        action="store_true",
+        help="Start real-time webcam object detection.",
+    )
+
+    parser.add_argument(
+        "--list-cameras",
+        action="store_true",
+        help="List available OpenCV camera indexes.",
+    )
+
+    parser.add_argument(
+        "--camera-index",
+        type=int,
+        default=0,
+        help="Camera device index. Default: 0.",
     )
 
     parser.add_argument(
@@ -42,7 +62,30 @@ def main() -> None:
         help="Inference device.",
     )
 
+    return parser
+
+
+def main() -> None:
+    parser = build_parser()
     args = parser.parse_args()
+
+    if args.list_cameras:
+        print("Discovering cameras using macOS AVFoundation...")
+
+        cameras = discover_cameras()
+
+        if cameras:
+            print("Available camera indexes:", cameras)
+        else:
+            print("No available cameras detected.")
+
+        return
+
+    if args.webcam and args.image is not None:
+        parser.error("--webcam and --image cannot be used together.")
+
+    if args.camera_index < 0:
+        parser.error("--camera-index cannot be negative.")
 
     config = DetectionConfig(
         confidence_threshold=args.confidence,
@@ -59,35 +102,38 @@ def main() -> None:
     print(f"Device: {detector.device}")
     print(f"Confidence threshold: {config.confidence_threshold}")
 
+    if args.webcam:
+        print(f"Camera index: {args.camera_index}")
+        print("Starting live detection. Press Q or Esc to exit.")
+
+        run_webcam(
+            detector=detector,
+            camera_index=args.camera_index,
+        )
+        return
+
     if args.image is None:
         print("Model initialization verified.")
-        print("Use --image PATH to run object detection.")
+        print("Use --image PATH for image detection.")
+        print("Use --webcam for live webcam detection.")
+        print("Use --list-cameras to discover camera indexes.")
         return
 
     image_path = Path(args.image)
 
     if not image_path.is_file():
-        raise FileNotFoundError(
-            f"Image not found: {image_path}"
-        )
+        raise FileNotFoundError(f"Image not found: {image_path}")
 
     image = cv2.imread(str(image_path))
 
     if image is None:
-        raise ValueError(
-            f"Unable to read image: {image_path}"
-        )
+        raise ValueError(f"Unable to read image: {image_path}")
 
     result = detector.detect(image)
-
     annotated_image = draw_detections(image, result)
 
     output_path = Path(args.output)
-
-    output_path.parent.mkdir(
-        parents=True,
-        exist_ok=True,
-    )
+    output_path.parent.mkdir(parents=True, exist_ok=True)
 
     if not cv2.imwrite(str(output_path), annotated_image):
         raise RuntimeError(
