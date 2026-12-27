@@ -8,3 +8,21 @@ __pycache__/
 *.pt
 outputs/detections/*
 !outputs/detections/.gitkeep
+
+# Local environment files
+frontend/.env
+frontend/.env.*
+!frontend/.env.example
+
+# Local SQLite runtime databases
+outputs/detections/*.db
+outputs/detections/*.db-wal
+outputs/detections/*.db-shm
+
+# Local backup files
+*.backup
+*.bak
+
+# Frontend dependencies and build output
+frontend/node_modules/
+frontend/dist/
